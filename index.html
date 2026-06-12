@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>歡樂班級抽籤轉盤</title>
+    <!-- 引入 Tailwind CSS 快速排版 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #fdfbfb 0%, #ebedee 100%);
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+            touch-action: manipulation; /* 改善觸控體驗 */
+        }
+
+        /* 轉盤外框光暈與陰影 */
+        .wheel-container {
+            position: relative;
+            border-radius: 50%;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15),
+                        inset 0 0 0 8px rgba(255, 255, 255, 0.5),
+                        inset 0 0 20px rgba(0, 0, 0, 0.2);
+            background-color: #fff;
+            border: 6px solid #4F46E5;
+            /* 確保轉盤在不同螢幕大小下保持正圓 */
+            aspect-ratio: 1 / 1; 
+            width: 90vw;
+            max-width: 450px;
+        }
+
+        /* 頂部指針樣式 */
+        .pointer {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 20px solid transparent;
+            border-right: 20px solid transparent;
+            border-top: 40px solid #EF4444; /* 紅色指針 */
+            z-index: 10;
+            filter: drop-shadow(0 4px 4px rgba(0,0,0,0.3));
+        }
+
+        .pointer::after {
+            content: '';
+            position: absolute;
+            top: -35px;
+            left: -10px;
+            width: 20px;
+            height: 20px;
+            background-color: #EF4444;
+            border-radius: 50%;
+        }
+
+        /* 彈出視窗動畫 */
+        .modal-enter {
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* 中心的裝飾圓圈 */
+        .center-circle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 15%;
+            height: 15%;
+            background: radial-gradient(circle, #ffffff 0%, #e2e8f0 100%);
+            border: 4px solid #4F46E5;
+            border-radius: 50%;
+            z-index: 5;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+        }
+
+        /* 碎紙花畫布 (獨立一層在最上方) */
+        #confetti-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center relative">
+
+    <!-- 標題 -->
+    <div class="absolute top-6 md:top-10 text-center z-10 w-full px-4">
+        <h1 class="text-3xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-purple-600 via-pink-500 to-red-500 drop-shadow-sm">
+            ✨ 歡樂班級抽籤轉盤 ✨
+        </h1>
+        <p class="text-gray-600 font-bold mt-2 text-sm md:text-lg">預設名單：1 ~ 30 號</p>
+    </div>
+
+    <!-- 轉盤主體區域 -->
+    <div class="relative mt-16 md:mt-24 flex justify-center items-center">
+        <!-- 轉盤容器與 Canvas -->
+        <div class="wheel-container">
+            <!-- 頂部紅色指針 -->
+            <div class="pointer"></div>
+            <!-- 將畫布尺寸設大，利用 CSS 縮放，以確保文字在高解析度螢幕上清晰 -->
+            <canvas id="wheelCanvas" width="1000" height="1000" class="w-full h-full rounded-full"></canvas>
+            <!-- 中心點裝飾 -->
+            <div class="center-circle"></div>
+        </div>
+    </div>
+
+    <!-- 控制按鈕 -->
+    <div class="mt-10 z-10">
+        <button id="spinBtn" class="bg-gradient-to-b from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 active:transform active:scale-95 text-white font-black text-2xl py-4 px-12 rounded-full shadow-[0_10px_20px_rgba(79,70,229,0.4)] border-b-4 border-purple-800 transition-all duration-200 uppercase tracking-widest outline-none focus:ring-4 focus:ring-purple-300">
+            開始抽籤
+        </button>
+    </div>
+
+    <!-- 中獎彈出視窗 (預設隱藏) -->
+    <div id="resultModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center hidden z-50">
+        <div id="modalContent" class="bg-white rounded-3xl p-8 md:p-12 shadow-2xl text-center max-w-sm w-11/12 border-4 border-yellow-400 relative">
+            <!-- 裝飾光芒 -->
+            <div class="absolute -top-12 left-1/2 -translate-x-1/2 text-6xl">👑</div>
+            <h2 class="text-xl md:text-2xl font-bold text-gray-500 mb-2 mt-4 uppercase tracking-widest">恭喜幸運兒</h2>
+            <div class="text-6xl md:text-8xl font-black text-transparent bg-clip-text bg-gradient-to-br from-yellow-400 to-orange-600 drop-shadow-md my-4">
+                <span id="winnerNumber">--</span> <span class="text-4xl md:text-6xl text-orange-600">號</span>
+            </div>
+            <p class="text-gray-400 font-medium mb-6">趕快準備上台或回答問題囉！</p>
+            <button id="closeModalBtn" class="bg-gradient-to-r from-gray-100 to-gray-200 hover:from-gray-200 hover:to-gray-300 text-gray-700 font-bold py-3 px-8 rounded-xl w-full transition-colors outline-none focus:ring-4 focus:ring-gray-300">
+                確認
+            </button>
+        </div>
+    </div>
+
+    <!-- 慶祝碎紙花畫布 -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- JavaScript 邏輯 -->
+    <script>
+        // 1. 初始化資料與設定
+        const numItems = 30; // 預設 30 號
+        const items = Array.from({length: numItems}, (_, i) => (i + 1).toString());
+        
+        // 活潑的色系調色盤
+        const colors = [
+            '#FF595E', '#FFCA3A', '#8AC926', '#1982C4', '#6A4C93', 
+            '#F15BB5', '#00BBF9', '#00F5D4', '#FEE440', '#9B5DE5'
+        ];
+
+        // 轉盤元素
+        const canvas = document.getElementById('wheelCanvas');
+        const ctx = canvas.getContext('2d');
+        const spinBtn = document.getElementById('spinBtn');
+        const resultModal = document.getElementById('resultModal');
+        const modalContent = document.getElementById('modalContent');
+        const winnerNumberSpan = document.getElementById('winnerNumber');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+
+        // 轉盤變數
+        let currentRotation = 0; // 當前旋轉角度 (弧度)
+        let isSpinning = false;
+
+        // 2. 繪製轉盤函數
+        function drawWheel(rotation = 0) {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = centerX;
+            const arcSize = (Math.PI * 2) / numItems; // 每個扇區的弧度
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(centerX, centerY);
+            ctx.rotate(rotation);
+            ctx.translate(-centerX, -centerY);
+
+            for (let i = 0; i < numItems; i++) {
+                const startAngle = i * arcSize;
+                const endAngle = startAngle + arcSize;
+
+                // 畫扇區
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                ctx.closePath();
+                ctx.fillStyle = colors[i % colors.length];
+                ctx.fill();
+
+                // 畫分隔線 (讓扇區更立體)
+                ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                // 寫文字
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                // 旋轉到扇區的正中間
+                ctx.rotate(startAngle + arcSize / 2);
+                
+                ctx.fillStyle = '#FFFFFF';
+                // 文字加上陰影，提高辨識度
+                ctx.shadowColor = 'rgba(0,0,0,0.6)';
+                ctx.shadowBlur = 6;
+                ctx.shadowOffsetX = 2;
+                ctx.shadowOffsetY = 2;
+                
+                ctx.font = 'bold 42px "Noto Sans TC", Arial';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                
+                // 數字繪製在扇形邊緣附近 (往內縮一點避免被邊框裁切)
+                ctx.fillText(items[i], radius - 60, 0);
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+
+        // 初始繪製
+        drawWheel();
+
+        // 3. 抽籤旋轉邏輯
+        // 緩動函數 (逐漸減速：Ease Out Quart)
+        function easeOutQuart(t) {
+            return 1 - Math.pow(1 - t, 4);
+        }
+
+        spinBtn.addEventListener('click', () => {
+            if (isSpinning) return;
+            isSpinning = true;
+            
+            // 視覺回饋
+            spinBtn.classList.add('opacity-75', 'cursor-not-allowed', 'scale-95');
+            spinBtn.innerText = '旋轉中...';
+
+            // 設定旋轉參數
+            const spinDuration = 5000; // 動畫總時間：5 秒
+            // 目標角度：當前角度 + 至少轉 8 圈 + 隨機的額外角度
+            const randomExtraAngles = Math.random() * Math.PI * 2;
+            const targetRotation = currentRotation + (Math.PI * 2 * (8 + Math.floor(Math.random() * 4))) + randomExtraAngles;
+            
+            const startTime = performance.now();
+            const startRotation = currentRotation;
+
+            function animateSpin(currentTime) {
+                const elapsedTime = currentTime - startTime;
+                let progress = elapsedTime / spinDuration;
+
+                if (progress >= 1) {
+                    // 動畫結束
+                    progress = 1;
+                    isSpinning = false;
+                    currentRotation = targetRotation % (Math.PI * 2); // 保持角度在 0~2PI 之間
+                    drawWheel(currentRotation);
+                    finishSpin(); // 結束並顯示結果
+                    return;
+                }
+
+                // 應用減速曲線，讓物理效果更真實
+                const easedProgress = easeOutQuart(progress);
+                currentRotation = startRotation + (targetRotation - startRotation) * easedProgress;
+                
+                drawWheel(currentRotation);
+                requestAnimationFrame(animateSpin);
+            }
+
+            requestAnimationFrame(animateSpin);
+        });
+
+        // 4. 計算中獎結果與顯示
+        function finishSpin() {
+            // 恢復按鈕狀態
+            spinBtn.classList.remove('opacity-75', 'cursor-not-allowed', 'scale-95');
+            spinBtn.innerText = '再次抽籤';
+
+            const arcSize = (Math.PI * 2) / numItems;
+            // 指針固定在正上方 (以 Canvas 座標系來說是 -90度 或 270度，即 1.5 * Math.PI)
+            const pointerAngle = 1.5 * Math.PI; 
+            
+            // 計算相對於指針，轉盤轉了多少
+            let winningAngle = pointerAngle - currentRotation;
+            
+            // 確保角度為正數 (0 ~ 2*PI)
+            if (winningAngle < 0) {
+                winningAngle += 2 * Math.PI;
+            } else if (winningAngle >= 2 * Math.PI) {
+                winningAngle %= 2 * Math.PI;
+            }
+
+            // 算出中獎的 index
+            const winningIndex = Math.floor(winningAngle / arcSize);
+            const winner = items[winningIndex];
+
+            // 顯示彈出視窗
+            winnerNumberSpan.innerText = winner;
+            resultModal.classList.remove('hidden');
+            modalContent.classList.add('modal-enter');
+            
+            // 發射碎紙花慶祝
+            fireConfetti();
+        }
+
+        // 關閉彈出視窗
+        closeModalBtn.addEventListener('click', () => {
+            resultModal.classList.add('hidden');
+            modalContent.classList.remove('modal-enter');
+            stopConfetti(); // 停止碎紙花
+        });
+
+
+        // 5. 🎉 碎紙花 (Confetti) 粒子特效系統 🎉
+        const confCanvas = document.getElementById('confetti-canvas');
+        const confCtx = confCanvas.getContext('2d');
+        let confParticles = [];
+        let confAnimationId = null;
+
+        function resizeConfettiCanvas() {
+            confCanvas.width = window.innerWidth;
+            confCanvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeConfettiCanvas);
+        resizeConfettiCanvas();
+
+        function fireConfetti() {
+            confParticles = [];
+            const confettiColors = ['#FF595E', '#FFCA3A', '#8AC926', '#1982C4', '#6A4C93', '#F15BB5', '#00BBF9'];
+            
+            // 建立 150 個碎紙花粒子
+            for (let i = 0; i < 150; i++) {
+                confParticles.push({
+                    x: Math.random() * confCanvas.width, // 隨機初始 X 位置
+                    y: Math.random() * confCanvas.height - confCanvas.height, // 從螢幕上方掉落
+                    r: Math.random() * 6 + 4, // 粒子大小
+                    dx: Math.random() * 2 - 1, // X 軸飄移速度
+                    dy: Math.random() * 4 + 3, // Y 軸下落速度 (重力)
+                    color: confettiColors[Math.floor(Math.random() * confettiColors.length)],
+                    tilt: Math.random() * 10 - 5, // 傾斜角度
+                    tiltAngleInc: (Math.random() * 0.07) + 0.05, // 旋轉速度
+                    tiltAngle: 0
+                });
+            }
+            if (!confAnimationId) renderConfetti();
+        }
+
+        function renderConfetti() {
+            confCtx.clearRect(0, 0, confCanvas.width, confCanvas.height);
+            let activeParticles = 0;
+
+            confParticles.forEach((p, index) => {
+                p.tiltAngle += p.tiltAngleInc;
+                p.y += p.dy;
+                p.x += Math.sin(p.tiltAngle) * 2 + p.dx;
+                p.tilt = Math.sin(p.tiltAngle - index / 3) * 15;
+
+                // 若粒子還在螢幕內，畫出它
+                if (p.y <= confCanvas.height) {
+                    activeParticles++;
+                    confCtx.beginPath();
+                    confCtx.lineWidth = p.r;
+                    confCtx.strokeStyle = p.color;
+                    // 模擬紙片翻轉效果
+                    confCtx.moveTo(p.x + p.tilt + p.r, p.y);
+                    confCtx.lineTo(p.x + p.tilt, p.y + p.tilt + p.r);
+                    confCtx.stroke();
+                }
+            });
+
+            // 只要還有粒子在螢幕上，就繼續動畫迴圈
+            if (activeParticles > 0) {
+                confAnimationId = requestAnimationFrame(renderConfetti);
+            } else {
+                stopConfetti();
+            }
+        }
+
+        function stopConfetti() {
+            if (confAnimationId) {
+                cancelAnimationFrame(confAnimationId);
+                confAnimationId = null;
+            }
+            confCtx.clearRect(0, 0, confCanvas.width, confCanvas.height);
+        }
+    </script>
+</body>
+</html>
